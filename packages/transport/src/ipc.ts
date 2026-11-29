@@ -167,16 +167,24 @@ export function createTauriIpcClient(): UniversalClientFn {
     };
     request.signal?.addEventListener("abort", abort, { once: true });
 
-    const headPromise = invoke<ArrayBuffer>(START, toBinary(StartRequestSchema, start));
+    const headFailure = Promise.withResolvers<never>();
+    const headPromise = Promise.race([
+      invoke<ArrayBuffer>(START, toBinary(StartRequestSchema, start)),
+      headFailure.promise,
+    ]);
 
     // Pump concurrently with the head, never after it. A client-streaming
     // handler produces no response until it has read the whole request, so
     // awaiting the head first would deadlock; bidi would deadlock the other
     // way for the same reason.
     if (streamingRequest && request.body !== undefined) {
-      void pumpRequestBody(callId, request.body, request.signal).catch(() => {
-        // A failed pump surfaces as the call's own error; the head promise
-        // below rejects or the body stream ends.
+      void pumpRequestBody(callId, request.body, request.signal).catch((cause: unknown) => {
+        // The handler is parked on a request body that will never finish, so
+        // the head would never resolve. Fail the call and release the handler.
+        bodyError = ConnectError.from(cause);
+        void invoke(CANCEL, toBinary(CancelRequestSchema, create(CancelRequestSchema, { callId })));
+        headFailure.reject(bodyError);
+        closeBody();
       });
     }
 

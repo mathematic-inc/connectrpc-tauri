@@ -235,6 +235,40 @@ describe("tauri ipc client", () => {
     expect(call?.ended).toBe(true);
   });
 
+  it("fails the call when the request body throws, instead of waiting for a head that never comes", async () => {
+    const { STREAMING_REQUEST_HEADER, createTauriIpcClient } = await import("./ipc.js");
+    const client = createTauriIpcClient();
+
+    // A client-streaming handler answers only after the request ends, so a
+    // body that fails leaves the head pending for good.
+    respondToStart = () =>
+      new Promise<Uint8Array>(() => {
+        // never resolves
+      });
+
+    const header = new Headers();
+    header.set(STREAMING_REQUEST_HEADER, "1");
+    const failing: AsyncIterable<Uint8Array> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => Promise.reject(new Error("source failed")),
+      }),
+    };
+
+    await expect(
+      client({
+        url: "tauri://ipc/pkg.Service/Method",
+        method: "POST",
+        header,
+        body: failing,
+      }),
+    ).rejects.toThrow("source failed");
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+    expect([...calls.values()][0]?.cancelled).toBe(true);
+  });
+
   it("strips the streaming marker before the request leaves the webview", async () => {
     const { STREAMING_REQUEST_HEADER, createTauriIpcClient } = await import("./ipc.js");
     const client = createTauriIpcClient();
