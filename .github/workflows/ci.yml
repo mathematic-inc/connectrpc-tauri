@@ -131,12 +131,12 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - name: Install Rust 1.90.0
+      - name: Install Rust 1.92.0
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: "1.90.0"
+          toolchain: "1.92.0"
       - name: Check minimum supported Rust version
-        run: rustup run 1.90.0 cargo check --locked --workspace
+        run: rustup run 1.92.0 cargo check --locked --workspace
 
   required:
     name: required
