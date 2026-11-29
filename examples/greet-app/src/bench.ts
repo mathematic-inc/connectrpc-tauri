@@ -8,7 +8,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { createTauriTransport } from "@connectrpc-tauri/transport";
 import { createClient } from "@connectrpc/connect";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 import { GreetRequestSchema, GreetResponseSchema, GreetService } from "./gen/greet/v1/greet_pb.js";
 import { toAsyncIterable } from "./iterable.js";
@@ -61,7 +61,30 @@ async function timeBatch(fn: () => Promise<unknown>, count: number): Promise<num
  * GC, so a handful of runs are always far off the typical cost and would drag
  * a mean away from what a call actually costs.
  */
-async function measure(group: string, name: string, fn: () => Promise<unknown>): Promise<Result> {
+async function measure(group: string, name: string, fn0: () => Promise<unknown>): Promise<Result> {
+  void invoke("selftest_log", { line: `bench: ${group} / ${name}` });
+  const fn = () =>
+    Promise.race([
+      fn0(),
+      new Promise<never>((_resolve, reject) => {
+        setTimeout(() => {
+          reject(new Error("timeout"));
+        }, 10000);
+      }),
+    ]);
+  try {
+    return await measureGuarded(group, name, fn);
+  } catch (error) {
+    void invoke("selftest_log", { line: `bench: FAILED ${String(error)}` });
+    return { group, name, batch: 0, median: Number.NaN, p95: Number.NaN };
+  }
+}
+
+async function measureGuarded(
+  group: string,
+  name: string,
+  fn: () => Promise<unknown>,
+): Promise<Result> {
   // Warm up: the first calls pay for JIT, the Connect client's per-method
   // setup, and Tauri's first custom-protocol request.
   await timeBatch(fn, 5);
@@ -127,6 +150,18 @@ async function rawJsonBytes(name: string): Promise<void> {
   fromBinary(GreetResponseSchema, new Uint8Array(raw));
 }
 
+/** Unary straight at the scheme with `fetch`: no Connect client, same bytes. */
+async function schemeFetch(name: string): Promise<void> {
+  const url = `${convertFileSrc("", "ipc-connect").replace(/\/$/v, "")}/greet.v1.GreetService/Greet`;
+  const payload = toBinary(GreetRequestSchema, create(GreetRequestSchema, { name }));
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/proto", "connect-protocol-version": "1" },
+    body: payload,
+  });
+  fromBinary(GreetResponseSchema, new Uint8Array(await response.arrayBuffer()));
+}
+
 /** Server streaming through the full Connect transport. */
 async function connectStream(name: string, count: number): Promise<number> {
   let seen = 0;
@@ -183,7 +218,7 @@ function format(results: readonly Result[]): string {
     const rows = results.filter((r) => r.group === group);
     // The fastest case in a group is the floor; the ratio is what says whether
     // raw IPC beats the transport and by how much.
-    const floor = Math.min(...rows.map((r) => r.median));
+    const floor = Math.min(...rows.map((r) => r.median).filter((m) => !Number.isNaN(m)));
 
     lines.push(
       "",
@@ -211,6 +246,31 @@ export async function runBenchmark(): Promise<void> {
   const results: Result[] = [];
   const sizes = [16, 512, 4096, 65536];
 
+  const cold: Result[] = [];
+  for (const [label, fn] of [
+    ["connect (this transport)", () => connectUnary("x")],
+    ["raw invoke, JSON args", () => rawJson("x")],
+  ] as const) {
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 7000);
+      });
+      const t = performance.now();
+      await fn();
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    cold.push({
+      group: "unary after 7s idle",
+      name: label,
+      batch: 1,
+      median: times[2]!,
+      p95: times[4]!,
+    });
+  }
+  results.push(...cold);
+
   for (const size of sizes) {
     const name = nameOfSize(size);
     const group = `unary, ${size}-byte request`;
@@ -218,6 +278,7 @@ export async function runBenchmark(): Promise<void> {
     results.push(
       await measure(group, "connect (this transport)", () => connectUnary(name)),
       await measure(group, "connect, JSON codec", () => connectJsonUnary(name)),
+      await measure(group, "fetch to scheme, no client", () => schemeFetch(name)),
       await measure(group, "raw invoke, protobuf", () => rawUnary(name)),
       await measure(group, "raw invoke, bytes as JSON", () => rawJsonBytes(name)),
       await measure(group, "raw invoke, JSON args", () => rawJson(name)),
