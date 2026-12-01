@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/mathematic-inc/connectrpc-tauri/compare/transport-v0.1.5...transport-v0.1.6) (2026-11-29)
+
+
+### Bug Fixes
+
+* **transport:** Fail a streaming call when its request body throws ([#82](https://github.com/mathematic-inc/connectrpc-tauri/issues/82)) ([581bc2c](https://github.com/mathematic-inc/connectrpc-tauri/commit/581bc2c7be0c052fd3857e724f8da7aafbb39844))
+
 ## [0.1.5](https://github.com/mathematic-inc/connectrpc-tauri/compare/transport-v0.1.4...transport-v0.1.5) (2026-11-07)
 
 
