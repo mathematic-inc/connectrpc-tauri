@@ -5,7 +5,7 @@
 //! without needing a webview.
 
 use std::{
-    future::{Future, ready},
+    future::{Future, pending, ready},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -31,6 +31,8 @@ use futures::StreamExt;
 #[derive(Default)]
 struct Greeter {
     produced: Arc<AtomicUsize>,
+    /// Makes `greet_all` hold its request stream and never read it.
+    stalls: bool,
 }
 
 // Naming concrete return types instead of the trait's `impl Encodable` is a
@@ -82,6 +84,9 @@ impl GreetService for Greeter {
         _ctx: RequestContext,
         mut requests: InboundStream<GreetRequest>,
     ) -> ServiceResult<GreetResponse> {
+        if self.stalls {
+            pending::<()>().await;
+        }
         let mut names = Vec::new();
         while let Some(item) = requests.next().await {
             names.push(item?.name().to_string());
@@ -385,6 +390,7 @@ async fn cancel_stops_the_handler_producing() {
     let produced = Arc::new(AtomicUsize::new(0));
     let call = TestCall::new(service(Greeter {
         produced: Arc::clone(&produced),
+        ..Default::default()
     }));
 
     // Far more messages than the channel can hold, so the handler is still
@@ -445,11 +451,11 @@ async fn a_finished_call_is_removed_from_the_registry() {
 /// handler, so the timeout failing is what proves the bound exists.
 #[tokio::test]
 async fn a_stalled_handler_stops_accepting_request_chunks() {
-    let call = TestCall::new(service(Greeter::default()));
-
-    // `GreetChat` responds per message, but nothing here reads the responses,
-    // so the handler stalls on a full response path and stops draining.
-    call.start_streaming_request("/greet.v1.GreetService/GreetChat")
+    let call = TestCall::new(service(Greeter {
+        stalls: true,
+        ..Default::default()
+    }));
+    call.start_streaming_request("/greet.v1.GreetService/GreetAll")
         .await
         .expect("call failed");
 
@@ -462,7 +468,7 @@ async fn a_stalled_handler_stops_accepting_request_chunks() {
     let stalled = tokio::time::timeout(Duration::from_millis(500), async {
         // Far more than any internal buffer; if every send resolves, nothing is
         // bounding the queue.
-        for _ in 0..100_000 {
+        for _ in 0..1_000 {
             call.send(&chunk).await;
             sent += 1;
         }
