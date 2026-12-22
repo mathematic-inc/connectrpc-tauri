@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/mathematic-inc/connectrpc-tauri/compare/v0.1.8...v0.2.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** `serve`, `serve_to` and `DeferredDispatcher` take the types of connectrpc 0.10. Move `connectrpc` and `connectrpc-build` to 0.10 and generate your bindings again.
+
+### Bug Fixes
+
+* **deps:** Require connectrpc 0.10 ([#98](https://github.com/mathematic-inc/connectrpc-tauri/issues/98)) ([40775f2](https://github.com/mathematic-inc/connectrpc-tauri/commit/40775f239f8e40a3e139ec21e433232b07510e47))
+* **transport:** Fail a streaming call when its request body throws ([#82](https://github.com/mathematic-inc/connectrpc-tauri/issues/82)) ([581bc2c](https://github.com/mathematic-inc/connectrpc-tauri/commit/581bc2c7be0c052fd3857e724f8da7aafbb39844))
+
 ## [0.1.8](https://github.com/mathematic-inc/connectrpc-tauri/compare/v0.1.7...v0.1.8) (2026-11-09)
 
 

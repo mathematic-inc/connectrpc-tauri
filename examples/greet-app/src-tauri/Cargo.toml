@@ -16,7 +16,7 @@ custom-protocol = ["tauri/custom-protocol"]
 [dependencies]
 buffa.workspace = true
 connectrpc.workspace = true
-connectrpc-tauri = { path = "../../../crates/connectrpc-tauri", version = "0.1.3", features = ["greet-example"] }
+connectrpc-tauri = { path = "../../../crates/connectrpc-tauri", version = "0.2.0", features = ["greet-example"] }
 futures = "0.3.34"
 tauri = { workspace = true, features = ["wry"] }
 tokio.workspace = true
